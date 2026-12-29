@@ -3027,6 +3027,42 @@ async function hydroFetch(kind) {
 // deux centrales distinctes dans une seule courbe.
 //
 // Quelques suffixes diffèrent encore du nom officiel d'HQ : annoté au cas.
+// Hauteur de chute des centrales, en mètres. Mêmes clés que PUISSANCE_MW.
+// Source : Hydro-Québec, « Generating stations », colonne Head (m), relevée le
+// 29 décembre 2026. https://www.hydroquebec.com/generation/generating-stations.html
+const HAUTEUR_CHUTE_M = {
+    'Beauharnois': 24.39, 'Beaumont': 37.8, 'Bersimis-1': 266.7, 'Bersimis-2': 115.83,
+    'Brisay': 37.5, 'Bryson': 18.29, 'Carillon': 17.99, 'Chelsea': 28.35,
+    'Chute-Allard': 17.83, 'Chute-Bell': 17.8, 'Chute-Hemmings': 14.64, 'Cèdres': 9.14,
+    'Drummondville': 9.1, 'Eastmain-1': 63, 'Eastmain-1A': 63, 'Hart-Jaune': 39.6,
+    'La Gabelle': 17.38, 'La Grande-1': 27.5, 'La Grande-2-A': 138.5, 'La Grande-3': 79,
+    'La Grande-4': 116.7, 'La Tuque': 34.75, 'Laforge-1': 57.3, 'Laforge-2': 27.4,
+    'Manic-1': 36.58, 'Manic-2': 70.11, 'Manic-3': 94.19, 'Manic-5': 141.8,
+    'Manic-5-PA': 144.5, 'Mercier': 18, 'Mitis-1': 36.58, 'Mitis-2': 22.86,
+    'Outardes-2': 82.3, 'Outardes-3': 143.57, 'Outardes-4': 120.55, 'Paugan': 40.54,
+    'Première-Chute': 22.26, 'Péribonka': 67.6, 'Rapide-2': 20.43, 'Rapide-7': 20.73,
+    'Rapide-Blanc': 32.92, 'Rapides-Farmers': 20.12, 'Rapides-des-Coeurs': 22.69,
+    'Rapides-des-Quinze': 25.9, 'Rapides-des-Îles': 26.22, 'Rivière-des-Prairies': 7.93,
+    'Robert-Bourassa': 137.16, 'Rocher-de-Grand-Mère': 24.3, 'Romaine-1': 61.5,
+    'Romaine-2': 156, 'Romaine-3': 119, 'Romaine-4': 88.54, 'Sainte-Marguerite-3': 330,
+    'Sarcelle': 12.4,   // HQ publie une plage, 8,7 à 16,1 m : on prend le milieu
+    'Shawinigan-2': 44.2, 'Shawinigan-3': 44.2, 'Toulnustouc': 152, 'Trenche': 48.47
+};
+
+// Puissance estimée : P = ρ·g·Q·H·η. ρ·g = 9,81 kN/m³ donne des kW avec Q en
+// m³/s et H en m. La hauteur publiée est une valeur fixe alors que la hauteur
+// réelle suit le niveau du réservoir, et η = 0,90 est une valeur usuelle pour
+// une grande machine, pas une donnée d'HQ : lire le résultat comme un ordre de
+// grandeur. Bornée par la puissance installée.
+const RENDEMENT_GROUPE = 0.90;
+
+function puissanceEstimee(nom, debit) {
+    const chute = HAUTEUR_CHUTE_M[nom];
+    if (!chute || !Number.isFinite(debit) || debit < 0) return null;
+    const mw = 9.81 * debit * chute * RENDEMENT_GROUPE / 1000;
+    return Math.min(mw, PUISSANCE_MW[nom] ?? mw);
+}
+
 const PUISSANCE_MW = {
     'Beauharnois': 1864,
     'Beaumont': 270,
@@ -3328,6 +3364,16 @@ function redessinerReservoirs() {
     if (nom) afficherReservoir(nom);
 }
 
+function texteEstimation(c) {
+    const mw = puissanceEstimee(c.nom, c.actuel);
+    return mw === null ? 'estimation n.d.' : `≈ ${Math.round(mw).toLocaleString('fr-CA')} MW`;
+}
+
+function texteChute(c) {
+    const chute = HAUTEUR_CHUTE_M[c.nom];
+    return chute ? `puissance estimée · chute ${chute.toLocaleString('fr-CA')} m · rendement 90 %` : '';
+}
+
 function afficherRegion(region) {
     const grid = document.getElementById('centraleCharts');
     if (!grid) return;
@@ -3360,12 +3406,14 @@ function afficherRegion(region) {
                 <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px">
                     <span style="font-size:0.8rem; color:var(--text-secondary)">${c.nom}</span>
                     <span style="font-size:0.75rem; color:var(--text-secondary); white-space:nowrap">
-                        ${c.puissance !== null ? c.puissance.toLocaleString('fr-CA') + ' MW' : 'puissance n.d.'}
+                        ${c.puissance !== null ? c.puissance.toLocaleString('fr-CA') + ' MW installés' : 'puissance n.d.'}
                     </span>
                 </div>
-                <div style="font-size:1.15rem; font-weight:600; color:${c.actuel > 0 ? '#27ae60' : '#95a5a6'}">
-                    ${Math.round(c.actuel).toLocaleString('fr-CA')} <small style="font-weight:400">m³/s</small>
+                <div style="display:flex; justify-content:space-between; align-items:baseline; gap:8px; color:${c.actuel > 0 ? '#27ae60' : '#95a5a6'}">
+                    <span style="font-size:1.15rem; font-weight:600">${texteEstimation(c)}</span>
+                    <span style="font-size:0.85rem; white-space:nowrap">${Math.round(c.actuel).toLocaleString('fr-CA')} m³/s</span>
                 </div>
+                <div style="font-size:0.72rem; color:var(--text-secondary)">${texteChute(c)}</div>
                 <div style="position:relative; height:120px; margin-top:4px">
                     <canvas id="centraleChart${i}"></canvas>
                 </div>
